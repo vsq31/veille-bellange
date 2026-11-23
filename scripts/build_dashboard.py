@@ -1,20 +1,30 @@
 # -*- coding: utf-8 -*-
-"""Génère la page tableau de bord à partir des mêmes données que le registre."""
-import json, sys
-import os; ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from build_registre import ITEMS, DATE_VUE
+"""Génère la page tableau de bord (dashboard/index.html + dashboard/artifact.html)
+à partir de la mémoire du dépôt : data/registre.csv et data/journal.csv.
+
+« Nouveau » = lignes dont la « Date vue » est celle du dernier passage du journal
+(ou la date passée en argument : python3 scripts/build_dashboard.py 2026-11-23).
+"""
+import csv, json, os, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+with open(os.path.join(ROOT, "data", "registre.csv"), encoding="utf-8", newline="") as f:
+    reg = list(csv.DictReader(f))
+with open(os.path.join(ROOT, "data", "journal.csv"), encoding="utf-8", newline="") as f:
+    jr = list(csv.DictReader(f))
+
+date_nouveau = sys.argv[1] if len(sys.argv) > 1 else (jr[-1]["Date du passage"] if jr else "")
 
 rows = []
-for i, it in enumerate(ITEMS, start=1):
-    cat, titre, det, src, typ, pays, dv, est, prix, statut, url = it
-    rows.append({"id": f"B{i:04d}", "vu": DATE_VUE, "cat": cat, "titre": titre, "det": det, "src": src,
-                 "typ": typ, "pays": pays, "date": dv, "est": est, "prix": prix, "statut": statut, "url": url,
-                 "nouveau": False})
+for r in reg:
+    rows.append({"id": r["ID"], "vu": r["Date vue"], "cat": r["Catégorie"], "titre": r["Titre"],
+                 "det": r["Détails"], "src": r["Source"], "typ": r["Type source"], "pays": r["Pays"],
+                 "date": r["Date vente / publication"], "est": r["Estimation"], "prix": r["Prix"],
+                 "statut": r["Statut"], "url": r["URL"], "nouveau": r["Date vue"] == date_nouveau})
 
-JOURNAL = [
-    {"date": "2026-08-25", "type": "État des lieux initial", "ajout": 72, "brief": "Brief n°0",
-     "note": "Balayage complet — 4 explorateurs, ~500 requêtes. Sources bloquées aux robots : Interencheres, Drouot, eBay, Leboncoin, Catawiki, Delcampe, Cairn, HAL, Gazette Drouot, Tribune de l'Art."}
-]
+JOURNAL = [{"date": j["Date du passage"], "type": j["Type"], "ajout": j["Entrées ajoutées"],
+            "brief": j["Brief"], "note": j["Remarques"]} for j in jr]
 
 ALERTES = [
     ("Interencheres", "Alerte mot-clé « Bellangé »", "indispensable"),
@@ -31,15 +41,17 @@ ALERTES = [
     ("MutualArt", "Suivre l'artiste (gratuit)", "optionnel"),
 ]
 
-data_json = json.dumps(rows, ensure_ascii=False)
-journal_json = json.dumps(JOURNAL, ensure_ascii=False)
-alertes_json = json.dumps(ALERTES, ensure_ascii=False)
-
-html = open(os.path.join(ROOT,"dashboard","template.html"),encoding="utf-8").read()
-html = html.replace("__DATA__", data_json).replace("__JOURNAL__", journal_json).replace("__ALERTES__", alertes_json)
-page = ("<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n" + html.split("<style>")[0] + "<style>" + html.split("<style>",1)[1].split("</style>")[0] + "</style>\n</head>\n<body>\n" + html.split("</style>",1)[1] + "\n</body>\n</html>\n")
-with open(os.path.join(ROOT,"dashboard","index.html"), "w", encoding="utf-8") as f:
+html = open(os.path.join(ROOT, "dashboard", "template.html"), encoding="utf-8").read()
+html = (html.replace("__DATA__", json.dumps(rows, ensure_ascii=False))
+            .replace("__JOURNAL__", json.dumps(JOURNAL, ensure_ascii=False))
+            .replace("__ALERTES__", json.dumps(ALERTES, ensure_ascii=False)))
+head, rest = html.split("<style>", 1)
+style, body = rest.split("</style>", 1)
+page = ("<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n"
+        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n"
+        + head + "<style>" + style + "</style>\n</head>\n<body>\n" + body + "\n</body>\n</html>\n")
+with open(os.path.join(ROOT, "dashboard", "index.html"), "w", encoding="utf-8") as f:
     f.write(page)
-with open(os.path.join(ROOT,"dashboard","artifact.html"), "w", encoding="utf-8") as f:
+with open(os.path.join(ROOT, "dashboard", "artifact.html"), "w", encoding="utf-8") as f:
     f.write(html)
-print("ok", len(html))
+print("ok", len(rows), "lignes,", sum(r["nouveau"] for r in rows), "nouvelles,", len(JOURNAL), "passages")
